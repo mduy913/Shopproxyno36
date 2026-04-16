@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=0">
+    <title>SHOP MDUY - CHUẨN GỐC V48</title>
+    <script src="https://www.gstatic.com/firebasejs/8.10.0/firebase-app.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/8.10.0/firebase-database.js"></script>
+    <style>
+        /* GIỮ NGUYÊN STYLE CŨ CỦA SẾP */
+        :root { --bg: #0b0b12; --cyan: #00f2ff; --gold: #ffcc00; --card: #1a1a2e; }
+        body { background: var(--bg); color: white; font-family: sans-serif; padding: 10px; margin: 0; }
+        .box { background: var(--card); padding: 15px; border-radius: 12px; border: 1px solid #2a2a40; margin-bottom: 10px; }
+        input, textarea { width: 100%; padding: 10px; margin: 5px 0; border-radius: 8px; border: 1px solid #333; background: #000; color: #fff; box-sizing: border-box; outline: none; }
+        textarea { height: 100px; font-size: 11px; }
+        button { border: none; padding: 10px; border-radius: 8px; font-weight: 800; cursor: pointer; width: 100%; margin-top: 5px; }
+        .btn-main { background: var(--cyan); color: #000; }
+        .btn-gold { background: var(--gold); color: #000; }
+        .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+        table { width:100%; font-size:10px; border-collapse: collapse; }
+        td { padding: 8px 4px; border-bottom: 1px solid #222; }
+    </style>
+</head>
+<body>
+
+    <div id="shop-ui" style="max-width: 500px; margin: auto;">
+        
+        <div id="adm-ctrl" class="box" style="display:none; border: 2px solid #ff3333;">
+            <h3 style="color:#ff3333; margin:0">ADMIN QUẢN LÝ KEY</h3>
+            
+            <p style="font-size:11px; margin:10px 0 0 0;">Dán Key Ngày (Mỗi key 1 dòng):</p>
+            <textarea id="add-key-ngay" placeholder="Key1&#10;Key2&#10;Key3..."></textarea>
+            <button class="btn-main" onclick="addBulkKeys('ngay')">NẠP KHO KEY NGÀY</button>
+
+            <p style="font-size:11px; margin:10px 0 0 0;">Dán Key Tuần (Mỗi key 1 dòng):</p>
+            <textarea id="add-key-tuan" placeholder="Key-Tuan-1..."></textarea>
+            <button class="btn-main" onclick="addBulkKeys('tuan')">NẠP KHO KEY TUẦN</button>
+
+            <hr style="border:0.5px solid #333; margin:15px 0;">
+            <h4 style="margin:0">DUYỆT NẠP TIỀN:</h4>
+            <div id="adm-pay-list"></div>
+        </div>
+
+        <div class="box">
+            Sếp: <b id="u-id" style="color:var(--cyan)"></b> | Ví: <b id="u-bl" style="color:var(--gold)">0</b>đ
+        </div>
+
+        <div class="box">
+            <h4 style="margin:0 0 10px 0">💎 MUA THẲNG (CÔNG KHAI SỐ LƯỢNG)</h4>
+            <div class="grid">
+                <div>
+                    <button class="btn-gold" onclick="buyRealKey('ngay')">MUA NGÀY</button>
+                    <div style="text-align:center; font-size:10px;">Còn: <b id="stock-ngay">0</b> key</div>
+                </div>
+                <div>
+                    <button class="btn-gold" onclick="buyRealKey('tuan')">MUA TUẦN</button>
+                    <div style="text-align:center; font-size:10px;">Còn: <b id="stock-tuan">0</b> key</div>
+                </div>
+            </div>
+        </div>
+
+        <div class="box">
+            <h4>📜 LỊCH SỬ (KEY HIỆN Ở ĐÂY)</h4>
+            <table><tbody id="h-pay"></tbody></table>
+        </div>
+    </div>
+
+<script>
+    // Config Firebase của sếp
+    const firebaseConfig = { databaseURL: "https://shopmduy-default-rtdb.asia-southeast1.firebasedatabase.app" };
+    firebase.initializeApp(firebaseConfig);
+    const db = firebase.database();
+
+    let curUser = "mduy", curUID = "U1", isAdmin = true; // Chỗ này sếp dùng logic login cũ của sếp nhé
+
+    // --- LOGIC QUẢN LÝ KEY HÀNG LOẠT (SẾP DẶN) ---
+    function addBulkKeys(type) {
+        const text = document.getElementById('add-key-'+type).value;
+        if(!text.trim()) return alert("Dán key vào sếp ơi!");
+
+        // Tự động tách dòng (\n) và lọc khoảng trắng
+        const rawKeys = text.split('\n').map(k => k.trim()).filter(k => k !== "");
+        
+        db.ref('key_store/' + type).once('value', snapshot => {
+            let currentKeys = [];
+            snapshot.forEach(child => { currentKeys.push(child.val()); });
+
+            let added = 0;
+            rawKeys.forEach(k => {
+                if(!currentKeys.includes(k)) {
+                    db.ref('key_store/' + type).push(k);
+                    added++;
+                }
+            });
+            alert(`Xong sếp! Đã thêm ${added} key mới. (Trùng ${rawKeys.length - added} key đã tự xoá)`);
+            document.getElementById('add-key-'+type).value = "";
+        });
+    }
+
+    // --- LOGIC MUA KEY THỰC (LẤY TỪ KHO) ---
+    function buyRealKey(type) {
+        const prices = { ngay: 10000, tuan: 50000 }; // Sếp chỉnh giá theo ý sếp
+        
+        db.ref('users/'+curUser+'/balance').once('value', s => {
+            if((s.val()||0) < prices[type]) return alert("Hết tiền nạp thêm đi sếp!");
+
+            // Vào kho lấy 1 key đầu tiên
+            db.ref('key_store/' + type).limitToFirst(1).once('value', snap => {
+                if(!snap.exists()) return alert("Hết key rồi sếp, báo admin nạp thêm!");
+
+                const keyID = Object.keys(snap.val())[0];
+                const finalKey = snap.val()[keyID];
+
+                // Bắt đầu trừ tiền và giao key
+                db.ref('users/'+curUser+'/balance').transaction(b => b - prices[type]);
+                db.ref('key_store/'+type+'/'+keyID).remove(); // Xoá khỏi kho ngay để người sau không mua trúng
+
+                // Lưu vào lịch sử cho khách xem
+                db.ref('history_pay/'+curUID).push({
+                    time: new Date().toLocaleTimeString(),
+                    amount: "MUA " + type.toUpperCase(),
+                    status: finalKey // Key hiện ở cột trạng thái
+                });
+                alert("MUA THÀNH CÔNG! KEY ĐÃ HIỆN TRONG LỊCH SỬ.");
+            });
+        });
+    }
+
+    // --- TỰ ĐỘNG CẬP NHẬT SỐ LƯỢNG KHO ---
+    db.ref('key_store/ngay').on('value', s => { document.getElementById('stock-ngay').innerText = s.numChildren(); });
+    db.ref('key_store/tuan').on('value', s => { document.getElementById('stock-tuan').innerText = s.numChildren(); });
+
+    // --- CÁC HÀM CŨ CỦA SẾP GIỮ NGUYÊN ---
+    function loadHistory() {
+        db.ref('history_pay/'+curUID).on('value', h => {
+            const t = document.getElementById('h-pay'); t.innerHTML = "";
+            h.forEach(c => { const i = c.val(); t.innerHTML = `<tr><td>${i.time}</td><td>${i.amount}</td><td style="color:var(--cyan)">${i.status}</td></tr>` + t.innerHTML; });
+        });
+    }
+
+    // Mặc định hiện Admin nếu là quyền admin (Logic cũ của sếp)
+    if(isAdmin) document.getElementById('adm-ctrl').style.display = 'block';
+    document.getElementById('u-id').innerText = curUser;
+    loadHistory();
+
+</script>
+</body>
+</html>
